@@ -57,6 +57,9 @@ jobs:
             GITLEAKS_VERSION=${{ steps.vers.outputs.GITLEAKS_VERSION }}
             HADOLINT_VERSION=${{ steps.vers.outputs.HADOLINT_VERSION }}
 
+      - name: Сводка в образе пайплайна
+        run: docker run --rm sec-pipeline:test sh -c 'jq --version && sh "$SEC_ROOT/ci/test-summary.sh"'
+
       # Секрет в историю фикстуры сеется здесь, а не лежит в репозитории.
       # Две причины. Первая: пайплайн однажды будут сканировать им же самим, и
       # настоящий по форме ключ в его истории стал бы вечной находкой в

@@ -35,9 +35,9 @@ def package_row:
 def grouped: (.dependency.name // "") != "" and (.dependency.ecosystem // "") != ""
 	and (.dependency.ids | length) > 0 and all(.dependency.ids[]; type == "string" and length > 0);
 
-def totals($label):
+def totals($row_name):
 	. as $items |
-	[$label, length, (levels[] as $level | [$items[] | select(.severity == $level)] | length)];
+	[$row_name, length, (levels[] as $level | [$items[] | select(.severity == $level)] | length)];
 
 # Один CVE может затрагивать несколько пакетов. В общем счётчике оставляем
 # одну запись с максимальной важностью, в строках пакетов — локальные оценки.
