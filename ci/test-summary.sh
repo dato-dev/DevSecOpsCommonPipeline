@@ -110,7 +110,7 @@ normalize osv-scanner <<'JSON'
   "package":{"name":"test-a","version":"1.0","ecosystem":"PyPI"},
   "groups":[{"ids":["CVE-1"],"max_severity":"5.0"}],
   "vulnerabilities":[{"id":"CVE-1","aliases":["GHSA-a"],"affected":[{
-    "package":{"name":"test-a","ecosystem":"PyPI"},
+    "package":{"name":"Test_A","ecosystem":"PyPI"},
     "ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"1.2"},{"introduced":"1.3"},{"fixed":"1.6"}]}],
     "versions":["1.4"]}]}]
 }]}]}
@@ -126,7 +126,8 @@ cat >"$SEC_REPORT_DIR/curl" <<'STUB'
 #!/bin/sh
 case "$*" in
 	*per_page*) echo '[]' ;;
-	*) while [ "$1" != -d ]; do shift; done
+	*) while [ "$#" -gt 0 ] && [ "$1" != -d ]; do shift; done
+	   [ "$#" -ge 2 ] || exit 1
 	   printf '%s' "$2" >"$SEC_REPORT_DIR/comment.json"
 	   printf 201 ;;
 esac
@@ -147,7 +148,7 @@ normalize trivy-fs <<'JSON'
 {"Results":[{"Target":"b/requirements.txt","Type":"pip","Vulnerabilities":[
   {"PkgName":"test-a","InstalledVersion":"1.0","VulnerabilityID":"CVE-2","FixedVersion":"1.4","Severity":"CRITICAL"}]}]}
 JSON
-jq '.[0].dependency.ranges[0] |= map(select(.fixed != "1.6"))' "$SEC_REPORT_DIR/osv-scanner.norm.json" >"$SEC_REPORT_DIR/tmp"
+jq '.[0].dependency.fixes = ["1.2"] | .[0].dependency.ranges[0] |= map(select(.fixed != "1.6"))' "$SEC_REPORT_DIR/osv-scanner.norm.json" >"$SEC_REPORT_DIR/tmp"
 mv "$SEC_REPORT_DIR/tmp" "$SEC_REPORT_DIR/osv-scanner.norm.json"
-check_row 'нет данных: CVE-1, CVE-2'
+check_row '1.4 исключена' 'CVE-1' 'CVE-2: 1.4'
 if grep -q 'Обновить до' "$SEC_REPORT_DIR/row"; then exit 1; fi

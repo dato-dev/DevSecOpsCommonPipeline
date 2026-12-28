@@ -24,7 +24,8 @@ def package_row:
 	{
 		issues: $issues,
 		severity: ($unique | min_by(.severity | rank) | .severity),
-		counts: ($unique | group_by(.severity) | map({key: .[0].severity, value: length}) | from_entries),
+		counts: ($unique | group_by(.severity) | sort_by(.[0].severity | rank)
+			| map({level: .[0].severity, count: length})),
 		package: (.[0].dependency | package_key),
 		tools: map(.tool),
 		ids: map(.dependency.ids[]),

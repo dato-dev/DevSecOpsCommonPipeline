@@ -47,72 +47,81 @@ def affected(dep, candidate, version):
     return False
 
 
-def covers(group, candidate, version):
-    for current, finding in group:
-        dep = finding["dependency"]
-        if affected(dep, candidate, version):
-            return False
-        fixes = [version(v) for v in dep.get("fixes", [])]
-        if fixes and not any(current < v <= candidate and v.major == current.major for v in fixes):
-            return False
-    return True
+def fixes(dep, current, version):
+    for raw in dep.get("fixes", []):
+        try:
+            fix = version(raw)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if fix.major == current.major and fix > current:
+            yield fix
 
 
-def branch_target(members, version):
-    paths = set()
-    candidates = set()
-    constraints = {}
+def find_target(members, version):
+    installed = [current for group in members.values() for current, _ in group]
+    latest = max(installed)
+    allow_preview = all(map(prerelease, installed))
     missing = defaultdict(list)
+    minimums = {}
+    candidates = set()
     for key, findings in members.items():
-        required = set()
+        required = []
         blocked = False
         for current, finding in findings:
             dep = finding["dependency"]
-            if not dep.get("manifests") and finding.get("file"):
-                paths.add(finding["file"])
-            if dep.get("status") in {"will_not_fix", "end_of_life", "fix_deferred"}:
+            if dep.get("status") == "will_not_fix":
                 blocked = True
-            for raw in dep.get("fixes", []):
-                try:
-                    fix = version(raw)
-                except (AttributeError, TypeError, ValueError):
-                    continue
-                if fix.major == current.major and fix > current:
-                    required.add(fix)
+            options = set(fixes(dep, current, version))
+            if options:
+                required.append(min(options))
+                candidates.update(options)
         if blocked:
             missing["без исправления"].append(key)
         elif not required:
             missing["нет данных"].append(key)
         else:
-            candidates.update(required)
-            constraints[key] = findings
+            minimums[key] = max(required)
 
-    # Проверяем каждую цель по всем известным диапазонам пакета.
-    target = None
-    installed = [current for group in members.values() for current, _ in group]
-    latest = max(installed)
-    allow_preview = all(map(prerelease, installed))
+    # Сначала проверяем пороги, затем исключения из всех отчётов, даже без fixed.
+    notes = []
     for candidate in sorted(candidates):
-        if candidate <= latest or (prerelease(candidate) and not allow_preview):
+        if not minimums or candidate < max(minimums.values()) or candidate <= latest:
+            continue
+        if prerelease(candidate) and not allow_preview:
             continue
         try:
-            if all(covers(group, candidate, version) for group in constraints.values()):
-                target = candidate
-                break
+            excluded = [key for key, group in members.items()
+                        if any(affected(f["dependency"], candidate, version) for _, f in group)]
         except (AttributeError, TypeError, ValueError):
             continue
-    if not target and constraints:
-        missing["нет данных"].extend(constraints)
+        if not excluded:
+            return candidate, missing, []
+        notes = [f"{candidate} исключена ({', '.join(sorted(excluded))})"]
+
+    if minimums:
+        notes.append("исправления по отдельности: " +
+                     ", ".join(f"{key}: {v}" for key, v in sorted(minimums.items())))
+    return None, missing, notes
+
+
+def branch_target(members, version):
+    target, missing, notes = find_target(members, version)
+    paths = sorted({f["file"] for group in members.values() for _, f in group
+                    if f.get("file") and not f["dependency"].get("manifests")})
+    if not paths:
+        paths = sorted({path for group in members.values() for _, finding in group
+                        for path in finding["dependency"].get("manifests", [])})
+        if paths:
+            paths = ["вход pip-audit: " + ", ".join(paths)]
     result = []
     if target:
         result.append(f"до {target}")
     if paths:
-        result.append(", ".join(sorted(paths)))
+        result.append(", ".join(paths))
+    result.extend(notes)
     for reason, ids in sorted(missing.items()):
-        if not ids:
-            continue
         result.append(f"{reason}: {', '.join(sorted(ids))}")
-    return " — ".join(result), bool(missing), target is not None
+    return " — ".join(result), bool(missing or notes), target is not None
 
 
 def recommend(row):

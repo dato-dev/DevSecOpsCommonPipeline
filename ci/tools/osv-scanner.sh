@@ -55,11 +55,14 @@ tool_norm() {
 				elif $n > 0 then "low"
 				else "medium" end
 			end;
+		def canonical($eco):
+			if $eco == "PyPI" then ascii_downcase | gsub("[-_.]+"; "-") else . end;
 		[ .results[]? | (.source.path // "") as $path | .packages[]? | . as $p |
 			(.groups // [])[] | (.ids // []) as $ids |
 			[$p.vulnerabilities[]? | select(.id as $id | $ids | index($id) != null)] as $records |
-			[$records[].affected[]? | select(.package.name == $p.package.name
-				and .package.ecosystem == $p.package.ecosystem)] as $affected |
+			[$records[].affected[]? | select(.package.ecosystem == $p.package.ecosystem
+				and (.package.name | canonical($p.package.ecosystem)) ==
+					($p.package.name | canonical($p.package.ecosystem)))] as $affected |
 			{
 				dependency: {
 					name: $p.package.name, version: $p.package.version,

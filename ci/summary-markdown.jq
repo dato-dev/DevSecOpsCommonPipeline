@@ -1,4 +1,3 @@
-def levels: ["critical", "high", "medium", "low", "info"];
 def cell: tostring | gsub("[\r\n]"; " ") | gsub("\\|"; "\\|");
 def cell_list: map(select(. != null and . != "")) | unique | map(cell) | join(", ");
 
@@ -8,9 +7,8 @@ def loc: if .file == "" or .file == null then "—"
 	else "[\(.file)](\($base)/\(.file))" end;
 
 def package_markdown:
-	.counts as $counts |
-	[levels[] as $level | $counts[$level] | select(. != null) |
-		"\(.) \($level | .[0:1] | ascii_upcase)\($level[1:])"] as $breakdown |
+	[.counts[] | .level as $level |
+		"\(.count) \($level | .[0:1] | ascii_upcase)\($level[1:])"] as $breakdown |
 	(.locations | map({file:.,line:0} | loc | cell)) as $paths |
 	(.manifests - .locations) as $inputs |
 	($paths + [ $inputs | select(length > 0) | "вход pip-audit: " + cell_list ]) as $where |
