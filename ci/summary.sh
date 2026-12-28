@@ -14,7 +14,7 @@ MARKER='<!-- devsecops-common-pipeline -->'
 TOP=${SEC_SUMMARY_TOP:-20}
 
 all=$(mktemp) || exit 1
-trap 'rm -f "$all"' EXIT INT TERM
+trap 'rm -f "$all" "$all.rows" "$all.updates"' EXIT INT TERM
 find "$SEC_REPORT_DIR" -name '*.norm.json' -type f 2>/dev/null |
 	sort | xargs -r cat 2>/dev/null | jq -cs 'add // []' >"$all"
 
@@ -49,14 +49,16 @@ base=""
 [ -n "${GITHUB_REPOSITORY:-}" ] && [ -n "${GITHUB_SHA:-}" ] &&
 	base="${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
 
-shown=$(jq -r --arg base "$base" --argjson top "$TOP" \
-	-f "$SEC_ROOT/ci/summary.jq" "$all") || exit 1
+jq --argjson top "$TOP" \
+	-f "$SEC_ROOT/ci/summary.jq" "$all" >"$all.rows" || exit 1
+python3 "$SEC_ROOT/ci/updates.py" <"$all.rows" >"$all.updates" || exit 1
+shown=$(jq -r --arg base "$base" -f "$SEC_ROOT/ci/summary-markdown.jq" "$all.updates") || exit 1
 
 if [ -n "$shown" ]; then
 	echo "### Находки medium и выше"
 	echo
-	echo "| Важность | Инструмент | Правило | Что | Где |"
-	echo "|---|---|---|---|---|"
+	echo "| Важность | Инструмент | Правило | Что | Обновление | Где |"
+	echo "|---|---|---|---|---|---|"
 	printf '%s\n' "$shown"
 	echo
 fi

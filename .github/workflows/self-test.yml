@@ -30,7 +30,9 @@ jobs:
         with: { fetch-depth: 0 }
 
       - name: Сводка по зависимостям
-        run: sh ci/test-summary.sh
+        run: |
+          python3 -m pip install packaging semver==3.0.4
+          sh ci/test-summary.sh
 
       - uses: docker/setup-buildx-action@v4
       - id: vers

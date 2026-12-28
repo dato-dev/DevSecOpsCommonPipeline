@@ -26,12 +26,13 @@ tool_norm() {
 				dependency: {
 					name: .PkgName, version: .InstalledVersion, ecosystem: $ecosystem,
 					ids: [.VulnerabilityID],
+					status: .Status,
 					fixes: [(.FixedVersion // "") | split(",")[] | gsub("^ +| +$"; "") | select(length > 0)]
 				},
 				severity: (.Severity | ascii_downcase),
 				rule: .VulnerabilityID,
 				title: (.PkgName + " " + (.InstalledVersion // "?") + ": " + .VulnerabilityID +
-					(if .FixedVersion then " (исправлено в " + .FixedVersion + ")" else " (исправления нет)" end)),
+					(if (.FixedVersion // "") != "" then " (исправлено в " + .FixedVersion + ")" elif .Status == "will_not_fix" then " (исправления нет)" else " (версия исправления неизвестна)" end)),
 				file: ($t | rel), line: 0,
 				extra: (.PrimaryURL // "")
 			}),

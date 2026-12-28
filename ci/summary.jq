@@ -1,8 +1,5 @@
 def levels: ["critical", "high", "medium", "low", "info"];
 def rank: . as $s | (levels | index($s)) // 5;
-def cell: tostring | gsub("[\r\n]"; " ") | gsub("\\|"; "\\|");
-def cell_list: map(select(. != null and . != "")) | unique | map(cell) | join(", ");
-
 # В PyPI дефис, точка и подчёркивание эквивалентны.
 def package_key:
 	[.ecosystem, (if .ecosystem == "PyPI" then .name | ascii_downcase | gsub("[-_.]+"; "-")
@@ -19,11 +16,13 @@ def vulnerabilities:
 		reduce $old[] as $key (. ; del(.groups[$key])) |
 		.groups[$aliases[0]] = $members |
 		reduce $aliases[] as $id (. ; .by_id[$id] = $aliases[0])
-	) | .groups | map(min_by(.severity | rank));
+	) | .groups;
 
 def package_row:
-	vulnerabilities as $unique |
+	vulnerabilities as $issues |
+	($issues | map(min_by(.severity | rank))) as $unique |
 	{
+		issues: $issues,
 		severity: ($unique | min_by(.severity | rank) | .severity),
 		counts: ($unique | group_by(.severity) | map({key: .[0].severity, value: length}) | from_entries),
 		package: (.[0].dependency | package_key),
@@ -34,22 +33,6 @@ def package_row:
 		manifests: [ .[].dependency.manifests[]? ] | unique
 	};
 
-def loc: if .file == "" or .file == null then "—"
-	elif $base == "" then "`\(.file)`" + (if .line > 0 then ":\(.line)" else "" end)
-	elif .line > 0 then "[\(.file):\(.line)](\($base)/\(.file)#L\(.line))"
-	else "[\(.file)](\($base)/\(.file))" end;
-
-def package_markdown:
-	.counts as $counts |
-	[levels[] as $level | $counts[$level] | select(. != null) |
-		"\(.) \($level | .[0:1] | ascii_upcase)\($level[1:])"] as $breakdown |
-	(.locations | map({file:.,line:0} | loc | cell)) as $paths |
-	(.manifests - .locations) as $inputs |
-	($paths + [ $inputs | select(length > 0) | "вход pip-audit: " + cell_list ]) as $where |
-	"| \(.severity) | \(.tools | cell_list) | \(.ids | cell_list) | " +
-	"\(.package | join(": ") | cell) \(.versions | cell_list) — \($breakdown | join(", ")) | " +
-	"\($where | join(", ")) |";
-
 def grouped: (.dependency.name // "") != "" and (.dependency.ecosystem // "") != ""
 	and (.dependency.ids | length) > 0 and all(.dependency.ids[]; type == "string" and length > 0);
 
@@ -57,9 +40,4 @@ def grouped: (.dependency.name // "") != "" and (.dependency.ecosystem // "") !=
 + [.[] | select(grouped | not)]
 | map(select(.severity != "info" and .severity != "low"))
 | sort_by(.severity | rank)
-| (.[0:$top][] |
-	if .locations then package_markdown
-	else
-		"| \(.severity) | \(.tool) | `\(.rule)` | \(.title | cell | .[0:120]) | \(loc) |"
-	end),
-	(if length > $top then "\n…и ещё \(length - $top). Полные отчёты — в артефактах прогона." else empty end)
+| {rows: .[0:$top], hidden: (length - $top)}

@@ -31,6 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # одноразовом контейнере не от кого.
 ENV VIRTUAL_ENV=/opt/scanners PATH=/opt/scanners/bin:$PATH
 RUN python -m venv "$VIRTUAL_ENV" && pip install --no-cache-dir \
+	"packaging" "semver==3.0.4" \
 	"bandit==${BANDIT_VERSION}" \
 	"semgrep==${SEMGREP_VERSION}" \
 	"ruff==${RUFF_VERSION}" \

@@ -58,14 +58,17 @@ tool_norm() {
 		[ .results[]? | (.source.path // "") as $path | .packages[]? | . as $p |
 			(.groups // [])[] | (.ids // []) as $ids |
 			[$p.vulnerabilities[]? | select(.id as $id | $ids | index($id) != null)] as $records |
+			[$records[].affected[]? | select(.package.name == $p.package.name
+				and .package.ecosystem == $p.package.ecosystem)] as $affected |
 			{
 				dependency: {
 					name: $p.package.name, version: $p.package.version,
 					ecosystem: $p.package.ecosystem,
 					ids: ($ids + [$records[].aliases[]?] | unique),
-					fixes: ([$records[].affected[]? | select(.package.name == $p.package.name
-						and .package.ecosystem == $p.package.ecosystem)
-						| .ranges[]?.events[]?.fixed // empty] | unique)
+					ranges: [$affected[].ranges[]? | select(.type != "GIT") | .events],
+					excluded: [$affected[].versions[]?] | unique,
+					fixes: ([$affected[].ranges[]? | select(.type != "GIT")
+						| .events[]?.fixed // empty] | unique)
 				},
 				severity: band(.max_severity),
 				rule: (.ids[0] // "OSV"),
