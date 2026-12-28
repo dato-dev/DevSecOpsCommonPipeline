@@ -36,11 +36,9 @@ fi
 jq --argjson top "$TOP" \
 	-f "$SEC_ROOT/ci/summary.jq" "$all" >"$all.rows" || exit 1
 
-if [ "$(jq '.totals[0][1]' "$all.rows")" -gt 0 ]; then
+if [ "$(jq '.totals | length' "$all.rows")" -gt 0 ]; then
 	echo "### Зависимости"
 	echo
-	echo "| Показатель | Всего | Critical | High | Medium | Low | Info |"
-	echo "|---|--:|--:|--:|--:|--:|--:|"
 	jq -r '.totals[] | "| " + join(" | ") + " |"' "$all.rows"
 	echo
 fi

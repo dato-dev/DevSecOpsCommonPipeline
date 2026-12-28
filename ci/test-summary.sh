@@ -197,3 +197,12 @@ SEC_FAIL_ON=none SEC_DEPS_FAIL_ON=none SEC_SAST_FAIL_ON=none sh ci/gate.sh 2>"$S
 SEC_SUMMARY_TOP=0 sh ci/summary.sh >"$SEC_REPORT_DIR/out"
 grep -Fq '…и ещё 4.' "$SEC_REPORT_DIR/out"
 if grep -q '^| critical |' "$SEC_REPORT_DIR/out"; then exit 1; fi
+
+# Только другой пакет содержит явную связь GHSA с CVE.
+jq '.[0] as $base | . + [
+	($base | .dependency.ids = ["GHSA-1"] | .severity = "medium"),
+	($base | .dependency.name = "third" | .dependency.ids = ["GHSA-1","CVE-A"] | .severity = "medium")
+]' "$SEC_REPORT_DIR/before" >"$SEC_REPORT_DIR/trivy-fs.norm.json"
+sh ci/summary.sh >"$SEC_REPORT_DIR/out"
+grep -Fq '| Уникальные уязвимости | 3 | 1 | 1 | 0 | 1 | 0 |' "$SEC_REPORT_DIR/out"
+grep -q '^| critical |.*npm: first.*1 Critical, 1 Low' "$SEC_REPORT_DIR/out"

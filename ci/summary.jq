@@ -7,22 +7,20 @@ def package_key:
 
 # Группа OSV может связать два ранее независимых идентификатора.
 # Храним каждый набор алиасов под первым ID и обновляем обратный индекс.
-def vulnerabilities:
-	reduce .[] as $finding ({by_id:{}, groups:{}};
-		$finding.dependency.ids as $ids |
+def alias_index:
+	reduce .[] as $ids ({by_id:{}, groups:{}};
 		([.by_id[$ids[]] // empty] | unique) as $old |
-		([$finding] + [ $old[] as $key | .groups[$key][] ]) as $members |
-		($members | map(.dependency.ids[]) | unique) as $aliases |
+		($ids + [ $old[] as $key | .groups[$key][] ] | unique) as $aliases |
 		reduce $old[] as $key (. ; del(.groups[$key])) |
-		.groups[$aliases[0]] = $members |
+		.groups[$aliases[0]] = $aliases |
 		reduce $aliases[] as $id (. ; .by_id[$id] = $aliases[0])
-	) | .groups;
+	) | .by_id;
 
 def package_row:
-	vulnerabilities as $issues |
+	group_by(.issue_id) as $issues |
 	($issues | map(min_by(.severity | rank))) as $unique |
 	{
-		issues: $issues,
+		issues: ($issues | map({key: .[0].issue_id, value: .}) | from_entries),
 		severity: ($unique | min_by(.severity | rank) | .severity),
 		counts: ($unique | group_by(.severity) | sort_by(.[0].severity | rank)
 			| map({level: .[0].severity, count: length})),
@@ -44,15 +42,19 @@ def totals($label):
 # Один CVE может затрагивать несколько пакетов. В общем счётчике оставляем
 # одну запись с максимальной важностью, в строках пакетов — локальные оценки.
 [.[] | select(grouped)] as $deps |
-($deps | group_by(.dependency | package_key) | map(package_row)) as $packages |
-($deps | map({severity, dependency:{ids: .dependency.ids}})
-	| unique_by([.dependency.ids, .severity])
-	| vulnerabilities | map(min_by(.severity | rank))) as $unique |
+($deps | map(.dependency.ids) | unique | alias_index) as $index |
+($deps | map(.issue_id = $index[.dependency.ids[0]])) as $indexed |
+($indexed | group_by(.dependency | package_key) | map(package_row)) as $packages |
+($indexed | group_by(.issue_id) | map(min_by(.severity | rank))) as $unique |
 ($packages + [.[] | select(grouped | not)]
 	| map(select(.severity != "info" and .severity != "low"))
 	| sort_by(.severity | rank)) as $visible |
 {
-	totals: [($packages | totals("Пакеты")), ($unique | totals("Уникальные уязвимости"))],
+	totals: (if ($packages | length) > 0 then
+		[["Показатель", "Всего", (levels[] | (.[0:1] | ascii_upcase) + .[1:])],
+		 ["---", "--:", (levels[] | "--:")],
+		 ($packages | totals("Пакеты")), ($unique | totals("Уникальные уязвимости"))]
+	else [] end),
 	rows: $visible[0:$top],
 	hidden: ($visible[$top:] | length)
 }
