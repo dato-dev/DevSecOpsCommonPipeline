@@ -83,7 +83,7 @@ def find_target(members, version):
             minimums[key] = max(required)
 
     # Сначала проверяем пороги, затем исключения из всех отчётов, даже без fixed.
-    notes = []
+    rejected = {}
     for candidate in sorted(candidates):
         if not minimums or candidate < max(minimums.values()) or candidate <= latest:
             continue
@@ -95,33 +95,32 @@ def find_target(members, version):
         except (AttributeError, TypeError, ValueError):
             continue
         if not excluded:
-            return candidate, missing, []
-        notes = [f"{candidate} исключена ({', '.join(sorted(excluded))})"]
+            return candidate, missing, {}, {}
+        rejected = {"version": str(candidate), "ids": sorted(excluded)}
+    return None, missing, rejected, {key: str(v) for key, v in minimums.items()}
 
-    if minimums:
-        notes.append("исправления по отдельности: " +
-                     ", ".join(f"{key}: {v}" for key, v in sorted(minimums.items())))
-    return None, missing, notes
+
+def locations(findings):
+    return sorted({f["file"] for f in findings
+                    if f.get("file") and not f["dependency"].get("manifests")})
 
 
 def branch_target(members, version):
-    target, missing, notes = find_target(members, version)
-    paths = sorted({f["file"] for group in members.values() for _, f in group
-                    if f.get("file") and not f["dependency"].get("manifests")})
-    if not paths:
-        paths = sorted({path for group in members.values() for _, finding in group
-                        for path in finding["dependency"].get("manifests", [])})
-        if paths:
-            paths = ["вход pip-audit: " + ", ".join(paths)]
-    result = []
-    if target:
-        result.append(f"до {target}")
-    if paths:
-        result.append(", ".join(paths))
-    result.extend(notes)
-    for reason, ids in sorted(missing.items()):
-        result.append(f"{reason}: {', '.join(sorted(ids))}")
-    return " — ".join(result), bool(missing or notes), target is not None
+    findings = [finding for group in members.values() for _, finding in group]
+    if version is None:
+        target, missing, rejected, fixes = None, {"нет данных": sorted(members)}, {}, {}
+    else:
+        target, missing, rejected, fixes = find_target(members, version)
+    return {
+        "installed": sorted({str(f["dependency"]["version"]) for f in findings
+                             if f["dependency"].get("version")}),
+        "target": str(target) if target else None,
+        "ids": sorted(members),
+        "paths": locations(findings),
+        "missing": missing,
+        "rejected": rejected,
+        "fixes": fixes,
+    }
 
 
 def recommend(row):
@@ -131,36 +130,27 @@ def recommend(row):
         return parse(ecosystem, value)
 
     branches = defaultdict(lambda: defaultdict(list))
-    unknown = []
+    unknown = defaultdict(list)
     for key, issue in row["issues"].items():
         for finding in issue:
             try:
                 current = version(finding["dependency"]["version"])
             except (AttributeError, TypeError, ValueError):
-                unknown.append(key)
+                unknown[key].append((None, finding))
                 continue
             branches[current.major][key].append((current, finding))
 
-    targets = []
-    partial = bool(unknown)
-    has_target = False
-    for major in sorted(branches):
-        target, incomplete, available = branch_target(branches[major], version)
-        partial |= incomplete
-        has_target |= available
-        targets.append(target)
+    targets = [branch_target(branches[major], version) for major in sorted(branches)]
     if unknown:
-        targets.append("нет данных: " + ", ".join(sorted(set(unknown))))
-    if not has_target:
-        return "; ".join(targets)
-    prefix = "Частично " if partial else "Обновить "
-    return prefix + "; ".join(targets)
+        targets.append(branch_target(unknown, None))
+    return targets
 
 
 if __name__ == "__main__":
     report = json.load(sys.stdin)
     for row in report["rows"]:
         if "issues" in row:
-            row["update"] = recommend(row)
-            del row["issues"]
+            row["updates"] = recommend(row)
+            row["aliases"] = {key: sorted({alias for f in group for alias in f["dependency"]["ids"]})
+                              for key, group in row.pop("issues").items()}
     json.dump(report, sys.stdout)

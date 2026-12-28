@@ -26,8 +26,6 @@ def package_row:
 			| map({level: .[0].severity, count: length})),
 		package: (.[0].dependency | package_key),
 		tools: map(.tool),
-		ids: map(.dependency.ids[]),
-		versions: map(.dependency.version),
 		locations: [ .[] | select(.dependency.manifests == null) | .file ] | unique,
 		manifests: [ .[].dependency.manifests[]? ] | unique
 	};
@@ -40,7 +38,7 @@ def totals($row_name):
 	[$row_name, length, (levels[] as $level | [$items[] | select(.severity == $level)] | length)];
 
 # Один CVE может затрагивать несколько пакетов. В общем счётчике оставляем
-# одну запись с максимальной важностью, в строках пакетов — локальные оценки.
+# одну запись с максимальной важностью, в строках пакетов оставляем локальные оценки.
 [.[] | select(grouped)] as $deps |
 ($deps | map(.dependency.ids) | unique | alias_index) as $index |
 ($deps | map(.issue_id = $index[.dependency.ids[0]])) as $indexed |

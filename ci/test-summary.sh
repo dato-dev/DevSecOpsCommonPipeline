@@ -55,11 +55,18 @@ jq -e '.[0].dependency == {manifests:["c/requirements-dev.txt","requirements.txt
 sh ci/summary.sh >"$SEC_REPORT_DIR/out"
 [ "$(grep -c '^| critical |.*test-a' "$SEC_REPORT_DIR/out")" = 1 ]
 grep '^| critical |.*test-a' "$SEC_REPORT_DIR/out" >"$SEC_REPORT_DIR/row"
-for item in '1 Critical' '1 High' '1.0' '1.1' 'a/requirements.txt' 'b/requirements.txt' 'c/requirements-dev.txt' osv-scanner pip-audit trivy-fs CVE-1 CVE-2; do
+grep -Fq '| Пакет | Установлено | Обновить до |' "$SEC_REPORT_DIR/out"
+for item in '1 Critical' '1 High' '1.0' '1.1' 'a/requirements.txt' 'b/requirements.txt' '**1.4** (закроет 1 из 2)'; do
 	grep -Fq "$item" "$SEC_REPORT_DIR/row" || { echo "Пропущено: $item"; exit 1; }
 done
+for item in 'c/requirements-dev.txt' osv-scanner pip-audit trivy-fs CVE-1 CVE-2; do
+	grep -Fq "$item" "$SEC_REPORT_DIR/out" || exit 1
+done
+if grep -Eq 'CVE-|GHSA-|PYSEC-|[—–]' "$SEC_REPORT_DIR/row"; then exit 1; fi
+[ "$(grep -c '^| CVE-' "$SEC_REPORT_DIR/out")" = 2 ]
+if grep -Eq '[—–]' "$SEC_REPORT_DIR/out"; then exit 1; fi
 if grep -q 'Medium' "$SEC_REPORT_DIR/row"; then exit 1; fi
-[ "$(grep -c 'PyPI' "$SEC_REPORT_DIR/out")" = 1 ]
+[ "$(grep -c '^| critical |.*PyPI' "$SEC_REPORT_DIR/out")" = 1 ]
 grep -q '| Secret |' "$SEC_REPORT_DIR/out"
 grep -q '| Config |' "$SEC_REPORT_DIR/out"
 
@@ -70,7 +77,7 @@ JSON
 sh ci/summary.sh >"$SEC_REPORT_DIR/out"
 grep -q '| medium |.*PyPI: test-a' "$SEC_REPORT_DIR/out"
 grep -q '| high |.*npm: test-a' "$SEC_REPORT_DIR/out"
-[ "$(grep -c 'test-a' "$SEC_REPORT_DIR/out")" = 2 ]
+[ "$(grep -c '^| [a-z]* |.*test-a' "$SEC_REPORT_DIR/out")" = 2 ]
 
 check_row() {
 	sh ci/summary.sh >"$SEC_REPORT_DIR/out"
@@ -85,7 +92,7 @@ normalize trivy-fs <<'JSON'
 {"Results":[{"Target":"b/requirements.txt","Type":"pip","Vulnerabilities":[
   {"PkgName":"test-a","InstalledVersion":"1.1","VulnerabilityID":"CVE-2","FixedVersion":"1.4, 2.3","Severity":"CRITICAL"}]}]}
 JSON
-check_row 'Обновить до 1.4 — a/requirements.txt, b/requirements.txt' '1 Critical, 1 Medium'
+check_row '**1.4**' '1 Critical, 1 Medium'
 
 normalize trivy-fs <<'JSON'
 {"Results":[{"Target":"b/requirements.txt","Type":"pip","Vulnerabilities":[
@@ -93,7 +100,7 @@ normalize trivy-fs <<'JSON'
   {"Target":"d/requirements.txt","Type":"pip","Vulnerabilities":[
   {"PkgName":"test-a","InstalledVersion":"2.2","VulnerabilityID":"CVE-2","FixedVersion":"1.10, 2.3","Severity":"HIGH"}]}]}
 JSON
-check_row 'Обновить до 1.10 — a/requirements.txt, b/requirements.txt; до 2.3 — d/requirements.txt'
+check_row '**1.10**<br>**2.3**' 'd/requirements.txt'
 
 normalize trivy-fs <<'JSON'
 {"Results":[{"Target":"b/requirements.txt","Type":"pip","Vulnerabilities":[
@@ -102,7 +109,10 @@ normalize trivy-fs <<'JSON'
   {"PkgName":"test-a","InstalledVersion":"1.3","VulnerabilityID":"CVE-4","Status":"will_not_fix","Severity":"HIGH"},
   {"PkgName":"test-a","InstalledVersion":"1.3","VulnerabilityID":"CVE-5","FixedVersion":"1.1","Severity":"HIGH"}]}]}
 JSON
-check_row 'Частично до 1.4' 'нет данных: CVE-3, CVE-5' 'без исправления: CVE-4'
+check_row '**1.4** (закроет 2 из 5)'
+grep -Fq '| CVE-3 |  | Подходящая версия неизвестна' "$SEC_REPORT_DIR/out"
+grep -Fq '| CVE-5 |  | Подходящая версия неизвестна' "$SEC_REPORT_DIR/out"
+grep -Fq '| CVE-4 |  | Исправления нет' "$SEC_REPORT_DIR/out"
 if grep -q 'до 1.1' "$SEC_REPORT_DIR/out"; then exit 1; fi
 
 normalize osv-scanner <<'JSON'
@@ -119,7 +129,7 @@ normalize trivy-fs <<'JSON'
 {"Results":[{"Target":"b/requirements.txt","Type":"pip","Vulnerabilities":[
   {"PkgName":"test-a","InstalledVersion":"1.1","VulnerabilityID":"CVE-2","FixedVersion":"1.4","Severity":"CRITICAL"}]}]}
 JSON
-check_row 'Обновить до 1.6 — a/requirements.txt, b/requirements.txt' '1 Critical, 1 Medium'
+check_row '**1.6**' '1 Critical, 1 Medium'
 
 # Проверяем тело комментария без запроса к GitHub.
 cat >"$SEC_REPORT_DIR/curl" <<'STUB'
@@ -145,7 +155,7 @@ normalize trivy-fs <<'JSON'
   {"PkgName":"test-a","InstalledVersion":"1.0.0","VulnerabilityID":"CVE-7","FixedVersion":"1.4.0-rc.2, 1.4.0","Severity":"CRITICAL"},
   {"PkgName":"test-a","InstalledVersion":"1.0.0","VulnerabilityID":"CVE-8","FixedVersion":"1.4.0-rc.10, 1.4.0","Severity":"HIGH"}]}]}
 JSON
-check_row 'Обновить до 1.4.0 — package-lock.json' '1 Critical, 1 High'
+check_row '**1.4.0**' '1 Critical, 1 High'
 
 normalize trivy-fs <<'JSON'
 {"Results":[{"Target":"b/requirements.txt","Type":"pip","Vulnerabilities":[
@@ -153,7 +163,10 @@ normalize trivy-fs <<'JSON'
 JSON
 jq '.[0].dependency.fixes = ["1.2"] | .[0].dependency.ranges[0] |= map(select(.fixed != "1.6"))' "$SEC_REPORT_DIR/osv-scanner.norm.json" >"$SEC_REPORT_DIR/tmp"
 mv "$SEC_REPORT_DIR/tmp" "$SEC_REPORT_DIR/osv-scanner.norm.json"
-check_row '1.4 исключена' 'CVE-1' 'CVE-2: 1.4'
+check_row 'Проверить вручную' 'Версия 1.4 остаётся уязвимой'
+grep -Fq '| CVE-1 |' "$SEC_REPORT_DIR/out"
+grep -Fq 'Версия 1.4 остаётся уязвимой' "$SEC_REPORT_DIR/out"
+grep -Fq '| CVE-2 |  | Исправление только для этой находки: 1.4' "$SEC_REPORT_DIR/out"
 if grep -q 'Обновить до' "$SEC_REPORT_DIR/row"; then exit 1; fi
 
 # Дубли не занимают места в таблице. Один ID в двух пакетах входит в общий итог один раз.

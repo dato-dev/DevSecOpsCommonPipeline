@@ -5,7 +5,7 @@
 #
 # Комментарий один на PR и переписывается на каждом прогоне (ci/pr-comment.sh
 # ищет маркер ниже). Двадцать комментариев от бота под одним PR читать никто
-# не будет, а перезаписанный — прочитают, потому что он всегда последний.
+# не будет, а перезаписанный прочитают, потому что он всегда последний.
 set -u
 SEC_LIB=${SEC_LIB:-$(dirname -- "$0")/lib.sh}
 . "$SEC_LIB"
@@ -23,7 +23,7 @@ echo "## Проверки безопасности"
 echo
 
 if ! find "$SEC_REPORT_DIR" -name '*.norm.json' -type f 2>/dev/null | grep -q .; then
-	echo "Ни один инструмент не отработал — смотрите логи job'ов."
+	echo "Нет результатов. Проверьте логи заданий."
 	exit 0
 fi
 
@@ -43,7 +43,20 @@ if [ "$(jq '.totals | length' "$all.rows")" -gt 0 ]; then
 	echo
 fi
 
-echo "### Исходные находки по инструментам"
+# Ссылки на строки кода собираются только в GitHub Actions: вне его нет ни
+# GITHUB_REPOSITORY, ни коммита, и путь остаётся просто путём.
+base=""
+[ -n "${GITHUB_REPOSITORY:-}" ] && [ -n "${GITHUB_SHA:-}" ] &&
+	base="${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
+
+python3 "$SEC_ROOT/ci/updates.py" <"$all.rows" >"$all.updates" || exit 1
+shown=$(jq -r --arg base "$base" -f "$SEC_ROOT/ci/summary-markdown.jq" "$all.updates") || exit 1
+
+if [ -n "$shown" ]; then
+	printf '%s\n\n' "$shown"
+fi
+
+echo "<details><summary>Исходные находки по инструментам ($total)</summary>"
 echo
 echo "| Инструмент | Категория | Critical | High | Medium | Low | Info |"
 echo "|---|---|--:|--:|--:|--:|--:|"
@@ -55,22 +68,6 @@ jq -r '
 	"| \($f | n($t; "low")) | \($f | n($t; "info")) |"' "$all"
 echo
 
-# Ссылки на строки кода собираются только в GitHub Actions: вне его нет ни
-# GITHUB_REPOSITORY, ни коммита, и путь остаётся просто путём.
-base=""
-[ -n "${GITHUB_REPOSITORY:-}" ] && [ -n "${GITHUB_SHA:-}" ] &&
-	base="${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
-
-python3 "$SEC_ROOT/ci/updates.py" <"$all.rows" >"$all.updates" || exit 1
-shown=$(jq -r --arg base "$base" -f "$SEC_ROOT/ci/summary-markdown.jq" "$all.updates") || exit 1
-
-if [ -n "$shown" ]; then
-	echo "### Находки medium и выше"
-	echo
-	echo "| Важность | Инструмент | Правило | Что | Обновление | Где |"
-	echo "|---|---|---|---|---|---|"
-	printf '%s\n' "$shown"
-	echo
-fi
-
+echo "</details>"
+echo
 echo "<sub>Всего находок: $total. Отчёты всех инструментов приложены артефактом \`security-reports\`.</sub>"
