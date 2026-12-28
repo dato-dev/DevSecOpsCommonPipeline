@@ -56,7 +56,17 @@ tool_norm() {
 				else "medium" end
 			end;
 		[ .results[]? | (.source.path // "") as $path | .packages[]? | . as $p |
-			(.groups // [])[] | {
+			(.groups // [])[] | (.ids // []) as $ids |
+			[$p.vulnerabilities[]? | select(.id as $id | $ids | index($id) != null)] as $records |
+			{
+				dependency: {
+					name: $p.package.name, version: $p.package.version,
+					ecosystem: $p.package.ecosystem,
+					ids: ($ids + [$records[].aliases[]?] | unique),
+					fixes: ([$records[].affected[]? | select(.package.name == $p.package.name
+						and .package.ecosystem == $p.package.ecosystem)
+						| .ranges[]?.events[]?.fixed // empty] | unique)
+				},
 				severity: band(.max_severity),
 				rule: (.ids[0] // "OSV"),
 				title: ($p.package.name + " " + $p.package.version + ": " +

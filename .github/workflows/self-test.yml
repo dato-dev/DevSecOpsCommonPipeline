@@ -29,6 +29,9 @@ jobs:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
 
+      - name: Сводка по зависимостям
+        run: sh ci/test-summary.sh
+
       - uses: docker/setup-buildx-action@v4
       - id: vers
         run: grep -E '^[A-Z_]+=' versions.env >> "$GITHUB_OUTPUT"

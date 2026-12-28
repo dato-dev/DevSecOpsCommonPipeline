@@ -97,6 +97,10 @@ tool_norm() {
 	# зависимость не дойдёт ни до одного порога, и не high, иначе каждая
 	# сборка красная. Настоящую оценку добавит DefectDojo из своих источников.
 	jq '[.dependencies[]? | . as $d | (.vulns // [])[] | {
+		dependency: {
+			name: $d.name, version: $d.version, ecosystem: "PyPI",
+			ids: ([.id, .aliases[]?] | unique), fixes: (.fix_versions // [])
+		},
 		severity: "medium",
 		rule: .id,
 		title: ($d.name + " " + $d.version + ": " + .id +

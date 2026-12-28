@@ -16,7 +16,18 @@ tool_norm() {
 		def rel: sub("^" + ($src | gsub("[.*+?^$()|\\[\\]{}\\\\]"; "\\\\\\(.)")) + "/?"; "") | sub("^\\./"; "");
 		[ .Results[]? |
 			(.Target // "") as $t |
+			(.Type // "") as $type |
+			({"pip":"PyPI","pipenv":"PyPI","poetry":"PyPI","uv":"PyPI","python-pkg":"PyPI",
+			  "yarn":"npm","pnpm":"npm","node-pkg":"npm","bun":"npm",
+			  "jar":"Maven","pom":"Maven","gradle":"Maven","gobinary":"Go","gomod":"Go",
+			  "cargo":"crates.io","bundler":"RubyGems","composer":"Packagist","nuget":"NuGet"}
+				[$type] // $type) as $ecosystem |
 			((.Vulnerabilities // [])[] | {
+				dependency: {
+					name: .PkgName, version: .InstalledVersion, ecosystem: $ecosystem,
+					ids: [.VulnerabilityID],
+					fixes: [(.FixedVersion // "") | split(",")[] | gsub("^ +| +$"; "") | select(length > 0)]
+				},
 				severity: (.Severity | ascii_downcase),
 				rule: .VulnerabilityID,
 				title: (.PkgName + " " + (.InstalledVersion // "?") + ": " + .VulnerabilityID +

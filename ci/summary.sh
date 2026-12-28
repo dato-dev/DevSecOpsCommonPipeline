@@ -49,16 +49,8 @@ base=""
 [ -n "${GITHUB_REPOSITORY:-}" ] && [ -n "${GITHUB_SHA:-}" ] &&
 	base="${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
 
-shown=$(jq -r --arg base "$base" --argjson top "$TOP" '
-	def rank: if . == "critical" then 0 elif . == "high" then 1
-		elif . == "medium" then 2 elif . == "low" then 3 else 4 end;
-	def loc: if .file == "" or .file == null then "—"
-		elif $base == "" then "`\(.file)`" + (if .line > 0 then ":\(.line)" else "" end)
-		elif .line > 0 then "[\(.file):\(.line)](\($base)/\(.file)#L\(.line))"
-		else "[\(.file)](\($base)/\(.file))" end;
-	[.[] | select(.severity != "info" and .severity != "low")]
-	| sort_by(.severity | rank) | .[0:$top] | .[]
-	| "| \(.severity) | \(.tool) | `\(.rule)` | \(.title | gsub("\\|"; "\\\\|") | .[0:120]) | \(loc) |"' "$all")
+shown=$(jq -r --arg base "$base" --argjson top "$TOP" \
+	-f "$SEC_ROOT/ci/summary.jq" "$all") || exit 1
 
 if [ -n "$shown" ]; then
 	echo "### Находки medium и выше"
@@ -66,13 +58,6 @@ if [ -n "$shown" ]; then
 	echo "| Важность | Инструмент | Правило | Что | Где |"
 	echo "|---|---|---|---|---|"
 	printf '%s\n' "$shown"
-	hidden=$(jq --argjson top "$TOP" \
-		'[.[] | select(.severity != "info" and .severity != "low")] | length
-		 | if . > $top then . - $top else 0 end' "$all")
-	[ "$hidden" != "0" ] && {
-		echo
-		echo "…и ещё $hidden. Полные отчёты — в артефактах прогона."
-	}
 	echo
 fi
 
