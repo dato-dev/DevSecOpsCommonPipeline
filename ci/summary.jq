@@ -23,21 +23,32 @@ def vulnerabilities:
 
 def package_row:
 	vulnerabilities as $unique |
-	[levels[] as $level | [$unique[] | select(.severity == $level)] | length |
-		select(. > 0) | "\(.) \($level | .[0:1] | ascii_upcase)\($level[1:])"] as $counts |
 	{
 		severity: ($unique | min_by(.severity | rank) | .severity),
-		tool: (map(.tool) | cell_list),
-		rule: (map(.dependency.ids[]) | cell_list),
-		title: ("\(.[0].dependency | package_key | join(": ") | cell) " +
-			"\(map(.dependency.version) | cell_list) — \($counts | join(", "))"),
-		locations: (map(.file) | unique)
+		counts: ($unique | group_by(.severity) | map({key: .[0].severity, value: length}) | from_entries),
+		package: (.[0].dependency | package_key),
+		tools: map(.tool),
+		ids: map(.dependency.ids[]),
+		versions: map(.dependency.version),
+		locations: [ .[] | select(.dependency.manifests == null) | .file ] | unique,
+		manifests: [ .[].dependency.manifests[]? ] | unique
 	};
 
 def loc: if .file == "" or .file == null then "—"
 	elif $base == "" then "`\(.file)`" + (if .line > 0 then ":\(.line)" else "" end)
 	elif .line > 0 then "[\(.file):\(.line)](\($base)/\(.file)#L\(.line))"
 	else "[\(.file)](\($base)/\(.file))" end;
+
+def package_markdown:
+	.counts as $counts |
+	[levels[] as $level | $counts[$level] | select(. != null) |
+		"\(.) \($level | .[0:1] | ascii_upcase)\($level[1:])"] as $breakdown |
+	(.locations | map({file:.,line:0} | loc | cell)) as $paths |
+	(.manifests - .locations) as $inputs |
+	($paths + [ $inputs | select(length > 0) | "вход pip-audit: " + cell_list ]) as $where |
+	"| \(.severity) | \(.tools | cell_list) | \(.ids | cell_list) | " +
+	"\(.package | join(": ") | cell) \(.versions | cell_list) — \($breakdown | join(", ")) | " +
+	"\($where | join(", ")) |";
 
 def grouped: (.dependency.name // "") != "" and (.dependency.ecosystem // "") != ""
 	and (.dependency.ids | length) > 0 and all(.dependency.ids[]; type == "string" and length > 0);
@@ -47,8 +58,7 @@ def grouped: (.dependency.name // "") != "" and (.dependency.ecosystem // "") !=
 | map(select(.severity != "info" and .severity != "low"))
 | sort_by(.severity | rank)
 | (.[0:$top][] |
-	if .locations then
-		"| \(.severity) | \(.tool) | \(.rule) | \(.title) | \(.locations | map({file:.,line:0} | loc | cell) | join(", ")) |"
+	if .locations then package_markdown
 	else
 		"| \(.severity) | \(.tool) | `\(.rule)` | \(.title | cell | .[0:120]) | \(loc) |"
 	end),

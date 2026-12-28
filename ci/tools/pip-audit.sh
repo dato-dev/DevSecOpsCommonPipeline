@@ -96,8 +96,12 @@ tool_norm() {
 	# с исправлением, но не оценка. Ставим medium — не info, иначе уязвимая
 	# зависимость не дойдёт ни до одного порога, и не high, иначе каждая
 	# сборка красная. Настоящую оценку добавит DefectDojo из своих источников.
-	jq '[.dependencies[]? | . as $d | (.vulns // [])[] | {
+	# Один запуск на все -r. Для транзитивных зависимостей точный источник неизвестен.
+	jq --arg src "$SEC_SRC/" --arg reqs "${reqs:-}" '
+		($reqs | split("\n") | map(ltrimstr($src))) as $inputs |
+		[.dependencies[]? | . as $d | (.vulns // [])[] | {
 		dependency: {
+			manifests: $inputs,
 			name: $d.name, version: $d.version, ecosystem: "PyPI",
 			ids: ([.id, .aliases[]?] | unique), fixes: (.fix_versions // [])
 		},

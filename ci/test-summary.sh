@@ -43,17 +43,19 @@ jq -e '.[0].dependency == {name:"test-a",version:"1.1",ecosystem:"PyPI",ids:["CV
 	and .[1].dependency.fixes==[] and .[2].dependency==null and .[3].dependency==null' \
 	"$SEC_REPORT_DIR/trivy-fs.norm.json"
 
+reqs="/src/c/requirements-dev.txt
+/src/requirements.txt"
 normalize pip-audit <<'JSON'
 {"dependencies":[{"name":"test-a","version":"1.0","vulns":[
   {"id":"PYSEC-1","aliases":["GHSA-a"],"fix_versions":["1.2"]}]}]}
 JSON
-jq -e '.[0].dependency == {name:"test-a",ecosystem:"PyPI",version:"1.0",ids:["GHSA-a","PYSEC-1"],fixes:["1.2"]}' \
+jq -e '.[0].dependency == {manifests:["c/requirements-dev.txt","requirements.txt"],name:"test-a",ecosystem:"PyPI",version:"1.0",ids:["GHSA-a","PYSEC-1"],fixes:["1.2"]}' \
 	"$SEC_REPORT_DIR/pip-audit.norm.json"
 
 sh ci/summary.sh >"$SEC_REPORT_DIR/out"
 [ "$(grep -c '^| critical |.*test-a' "$SEC_REPORT_DIR/out")" = 1 ]
 grep '^| critical |.*test-a' "$SEC_REPORT_DIR/out" >"$SEC_REPORT_DIR/row"
-for item in '1 Critical' '1 High' '1.0' '1.1' 'a/requirements.txt' 'b/requirements.txt' osv-scanner pip-audit trivy-fs CVE-1 CVE-2; do
+for item in '1 Critical' '1 High' '1.0' '1.1' 'a/requirements.txt' 'b/requirements.txt' 'c/requirements-dev.txt' osv-scanner pip-audit trivy-fs CVE-1 CVE-2; do
 	grep -Fq "$item" "$SEC_REPORT_DIR/row" || { echo "Пропущено: $item"; exit 1; }
 done
 if grep -q 'Medium' "$SEC_REPORT_DIR/row"; then exit 1; fi
