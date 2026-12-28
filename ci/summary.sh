@@ -33,6 +33,20 @@ if [ "$total" = "0" ]; then
 	exit 0
 fi
 
+jq --argjson top "$TOP" \
+	-f "$SEC_ROOT/ci/summary.jq" "$all" >"$all.rows" || exit 1
+
+if [ "$(jq '.totals[0][1]' "$all.rows")" -gt 0 ]; then
+	echo "### Зависимости"
+	echo
+	echo "| Показатель | Всего | Critical | High | Medium | Low | Info |"
+	echo "|---|--:|--:|--:|--:|--:|--:|"
+	jq -r '.totals[] | "| " + join(" | ") + " |"' "$all.rows"
+	echo
+fi
+
+echo "### Исходные находки по инструментам"
+echo
 echo "| Инструмент | Категория | Critical | High | Medium | Low | Info |"
 echo "|---|---|--:|--:|--:|--:|--:|"
 jq -r '
@@ -49,8 +63,6 @@ base=""
 [ -n "${GITHUB_REPOSITORY:-}" ] && [ -n "${GITHUB_SHA:-}" ] &&
 	base="${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
 
-jq --argjson top "$TOP" \
-	-f "$SEC_ROOT/ci/summary.jq" "$all" >"$all.rows" || exit 1
 python3 "$SEC_ROOT/ci/updates.py" <"$all.rows" >"$all.updates" || exit 1
 shown=$(jq -r --arg base "$base" -f "$SEC_ROOT/ci/summary-markdown.jq" "$all.updates") || exit 1
 

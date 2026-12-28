@@ -37,8 +37,22 @@ def package_row:
 def grouped: (.dependency.name // "") != "" and (.dependency.ecosystem // "") != ""
 	and (.dependency.ids | length) > 0 and all(.dependency.ids[]; type == "string" and length > 0);
 
-([.[] | select(grouped)] | group_by(.dependency | package_key) | map(package_row))
-+ [.[] | select(grouped | not)]
-| map(select(.severity != "info" and .severity != "low"))
-| sort_by(.severity | rank)
-| {rows: .[0:$top], hidden: (length - $top)}
+def totals($label):
+	. as $items |
+	[$label, length, (levels[] as $level | [$items[] | select(.severity == $level)] | length)];
+
+# Один CVE может затрагивать несколько пакетов. В общем счётчике оставляем
+# одну запись с максимальной важностью, в строках пакетов — локальные оценки.
+[.[] | select(grouped)] as $deps |
+($deps | group_by(.dependency | package_key) | map(package_row)) as $packages |
+($deps | map({severity, dependency:{ids: .dependency.ids}})
+	| unique_by([.dependency.ids, .severity])
+	| vulnerabilities | map(min_by(.severity | rank))) as $unique |
+($packages + [.[] | select(grouped | not)]
+	| map(select(.severity != "info" and .severity != "low"))
+	| sort_by(.severity | rank)) as $visible |
+{
+	totals: [($packages | totals("Пакеты")), ($unique | totals("Уникальные уязвимости"))],
+	rows: $visible[0:$top],
+	hidden: ($visible[$top:] | length)
+}

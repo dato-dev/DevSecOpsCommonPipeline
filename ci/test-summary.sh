@@ -133,9 +133,12 @@ case "$*" in
 esac
 STUB
 chmod +x "$SEC_REPORT_DIR/curl"
-PATH="$SEC_REPORT_DIR:$PATH" GITHUB_REPOSITORY=local/test GITHUB_TOKEN=test PR_NUMBER=1 \
-	sh ci/pr-comment.sh "$SEC_REPORT_DIR/out"
-jq -j '.body' "$SEC_REPORT_DIR/comment.json" | cmp - "$SEC_REPORT_DIR/out"
+check_comment() {
+	PATH="$SEC_REPORT_DIR:$PATH" GITHUB_REPOSITORY=local/test GITHUB_TOKEN=test PR_NUMBER=1 \
+		sh ci/pr-comment.sh "$SEC_REPORT_DIR/out"
+	jq -j '.body' "$SEC_REPORT_DIR/comment.json" | cmp - "$SEC_REPORT_DIR/out"
+}
+check_comment
 
 normalize trivy-fs <<'JSON'
 {"Results":[{"Target":"package-lock.json","Type":"npm","Vulnerabilities":[
@@ -152,3 +155,45 @@ jq '.[0].dependency.fixes = ["1.2"] | .[0].dependency.ranges[0] |= map(select(.f
 mv "$SEC_REPORT_DIR/tmp" "$SEC_REPORT_DIR/osv-scanner.norm.json"
 check_row '1.4 исключена' 'CVE-1' 'CVE-2: 1.4'
 if grep -q 'Обновить до' "$SEC_REPORT_DIR/row"; then exit 1; fi
+
+# Дубли не занимают места в таблице. Один ID в двух пакетах входит в общий итог один раз.
+rm "$SEC_REPORT_DIR"/*.norm.json
+jq -n '
+	def dep($name; $id; $severity):
+		{tool:"trivy-fs",category:"deps",severity:$severity,file:"lock",line:0,
+		 dependency:{name:$name,ecosystem:"npm",version:"1.0.0",ids:[$id],fixes:["1.2.0"]}};
+	[range(20) | dep("first"; "CVE-A"; "critical")] +
+	[dep("second"; "CVE-B"; "high"), dep("first"; "CVE-C"; "low"),
+	 dep("third"; "CVE-A"; "medium"), dep("fourth"; "CVE-C"; "low"),
+	 {tool:"bandit",category:"sast",severity:"medium",rule:"B101",title:"Assert",file:"a.py",line:2}]' \
+	>"$SEC_REPORT_DIR/trivy-fs.norm.json"
+
+SEC_SUMMARY_TOP=2 sh ci/summary.sh >"$SEC_REPORT_DIR/out"
+grep -Fq '| Пакеты | 4 | 1 | 1 | 1 | 1 | 0 |' "$SEC_REPORT_DIR/out"
+grep -Fq '| Уникальные уязвимости | 3 | 1 | 1 | 0 | 1 | 0 |' "$SEC_REPORT_DIR/out"
+grep -q '^| critical |.*npm: first.*1 Critical, 1 Low' "$SEC_REPORT_DIR/out"
+grep -q '^| high |.*npm: second' "$SEC_REPORT_DIR/out"
+grep -Fq '…и ещё 2.' "$SEC_REPORT_DIR/out"
+check_comment
+
+# Ограничение вывода не меняет ни отчёты, ни решение о блокировке.
+cp "$SEC_REPORT_DIR/trivy-fs.norm.json" "$SEC_REPORT_DIR/before"
+gate_result() {
+	SEC_SRC="$SEC_REPORT_DIR" SEC_FAIL_ON=critical SEC_DEPS_FAIL_ON=critical \
+		sh ci/gate.sh >"$SEC_REPORT_DIR/gate" 2>&1 || return $?
+}
+if gate_result; then exit 1; else [ "$?" -eq 1 ]; fi
+grep -q 'trivy-fs.*critical: 20' "$SEC_REPORT_DIR/gate"
+cp "$SEC_REPORT_DIR/gate" "$SEC_REPORT_DIR/before-gate"
+SEC_SUMMARY_TOP=5 sh ci/summary.sh >"$SEC_REPORT_DIR/out"
+grep -q '| Assert |' "$SEC_REPORT_DIR/out"
+grep -q '^| medium |.*npm: third' "$SEC_REPORT_DIR/out"
+if grep -Eq 'npm: fourth|…и ещё' "$SEC_REPORT_DIR/out"; then exit 1; fi
+cmp "$SEC_REPORT_DIR/before" "$SEC_REPORT_DIR/trivy-fs.norm.json"
+gate_result && exit 1
+cmp "$SEC_REPORT_DIR/before-gate" "$SEC_REPORT_DIR/gate"
+SEC_FAIL_ON=none SEC_DEPS_FAIL_ON=none SEC_SAST_FAIL_ON=none sh ci/gate.sh 2>"$SEC_REPORT_DIR/gate"
+
+SEC_SUMMARY_TOP=0 sh ci/summary.sh >"$SEC_REPORT_DIR/out"
+grep -Fq '…и ещё 4.' "$SEC_REPORT_DIR/out"
+if grep -q '^| critical |' "$SEC_REPORT_DIR/out"; then exit 1; fi
